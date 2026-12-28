@@ -120,6 +120,11 @@ else document.documentElement.classList.add("integre");
   .photos .vignette img { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; display: block; }
   .photos .vignette button { margin-top: 4px; padding: 7px 4px; font-size: 12px; }
   .photos .vignette span { display: block; font-size: 12px; color: #4A4A4A; }
+  .plus { color: #0D581A; font-weight: 600; white-space: nowrap; }
+  .moins { color: #B3152E; font-weight: 600; white-space: nowrap; }
+  .propose { background: #E8F0FE; color: #0B3A8F; border-radius: 10px; padding: 12px; margin-top: 12px; font-size: 14px; line-height: 1.5; }
+  .propose button { margin-top: 10px; }
+  details summary { cursor: pointer; padding: 6px 0; color: #0548B3; font-size: 15px; font-weight: 600; }
   .point { font-size: 14px; line-height: 1.45; padding: 10px 0; border-bottom: 1px solid #E4E9F0; }
   #appareil { position: fixed; inset: 0; z-index: 60; background: #000000; color: white; }
   #appareil.visible { display: flex; flex-direction: column; }
@@ -159,6 +164,7 @@ else document.documentElement.classList.add("integre");
 
   <div id="barre-vues">
     <button type="button" id="vers-liste" class="actif" onclick="montrerVue('liste')">Clients</button>
+    <button type="button" id="vers-comptes" class="cache" onclick="montrerVue('comptes')">Comptes</button>
     <button type="button" id="vers-envoi" onclick="montrerVue('envoi')">Envoyer</button>
   </div>
 
@@ -229,6 +235,66 @@ else document.documentElement.classList.add("integre");
       </div>
     </div>
     <div id="fiche-resultat"></div>
+  </main>
+
+  <main id="vue-comptes" class="cache">
+    <div id="comptes-ensemble">
+      <div class="carte">
+        <h2 id="comptes-titre">Comptes</h2>
+        <p class="discret">Touche un jour et note ce qu'il y avait dans l'argent remis, en plus des cotisations. Tout reste dans ton téléphone jusqu'à l'envoi.</p>
+        <div id="comptes-totaux"></div>
+        <button type="button" onclick="envoyerComptes()">Tout envoyer au bureau (Internet)</button>
+        <p id="comptes-message" class="succes" aria-live="polite"></p>
+      </div>
+      <div class="carte">
+        <div class="filtres" id="comptes-mois" style="margin-top:0;"></div>
+        <div class="filtres" id="comptes-choix"></div>
+        <div id="comptes-jours"></div>
+        <label for="comptes-date">Un jour qui n'est pas dans la liste</label>
+        <div class="deux-champs">
+          <div><input type="date" id="comptes-date"></div>
+          <div><button type="button" class="secondaire" style="margin:0;" onclick="ajouterJourComptes()">Ouvrir ce jour</button></div>
+        </div>
+      </div>
+      <div class="carte">
+        <details>
+          <summary id="attendus-titre"></summary>
+          <div id="attendus-liste"></div>
+        </details>
+      </div>
+    </div>
+    <div id="comptes-un-jour" class="cache">
+      <button type="button" class="secondaire" style="margin:0 0 12px;" onclick="fermerJourComptes()">Revenir aux jours</button>
+      <div class="carte">
+        <h2 id="jour-titre"></h2>
+        <div id="jour-details"></div>
+        <div id="jour-propose"></div>
+      </div>
+      <div class="carte">
+        <h2>Noter une somme remise ce jour</h2>
+        <p class="discret">C'était pour quoi ?</p>
+        <div class="filtres" id="somme-motifs"></div>
+        <div id="somme-bloc-jour" class="cache">
+          <label for="somme-de-jour">Cotisations de quel jour ?</label>
+          <select id="somme-de-jour"></select>
+        </div>
+        <label for="somme-montant">Somme</label>
+        <input type="number" id="somme-montant" inputmode="numeric" min="1" placeholder="ex : 1500">
+        <label for="somme-client" id="somme-libelle-client">Client ou numéro du carnet</label>
+        <input type="text" id="somme-client" autocomplete="off" oninput="proposerClients()">
+        <div id="somme-clients"></div>
+        <button type="button" onclick="noterSomme()">Noter cette somme</button>
+        <p id="somme-message" class="erreur" aria-live="polite"></p>
+      </div>
+      <div class="carte">
+        <label for="jour-remarque" style="margin-top:0;">Remarque sur ce jour (ce que dit l'agent)</label>
+        <textarea id="jour-remarque" rows="2" oninput="garderRemarqueDuJour()"></textarea>
+        <div class="deux-boutons">
+          <button type="button" class="secondaire" onclick="changerDeJour(-1)">Jour d'avant</button>
+          <button type="button" onclick="changerDeJour(1)">Jour suivant</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <main id="vue-envoi" class="cache">
@@ -476,9 +542,9 @@ async function obtenirJeton() {
 
 async function seDeconnecter() {
   const enAttente = (await listerObjets("controles")).filter((c) => c.statut_local === "en_attente").length;
-  const avertissement = enAttente > 0
+  const avertissement = (enAttente > 0
     ? `${enAttente} contrôle(s) ne sont pas encore envoyés : ils restent dans le téléphone et partiront après la reconnexion.\n\n`
-    : "";
+    : "") + (comptesPasEnvoyes() ? "Les comptes ne sont pas encore envoyés : ils restent aussi dans le téléphone.\n\n" : "");
   if (!confirm(`${avertissement}Se déconnecter ? Il faudra ton mot de passe pour revenir.`)) return;
   // L'appli se ferme tout de suite, mais la session n'est effacée que si Internet passe : sans réseau,
   // un « Se déconnecter » touché par erreur bloquait le contrôleur jusqu'au retour d'Internet.
@@ -523,9 +589,11 @@ async function afficherApp(session) {
 // --- Les trois vues --------------------------------------------------------------
 
 function montrerVue(nom) {
-  for (const vue of ["liste", "fiche", "envoi"]) document.getElementById(`vue-${vue}`).className = vue === nom ? "visible" : "cache";
-  document.getElementById("vers-liste").className = nom === "envoi" ? "" : "actif";
+  for (const vue of ["liste", "fiche", "comptes", "envoi"]) document.getElementById(`vue-${vue}`).className = vue === nom ? "visible" : "cache";
+  document.getElementById("vers-liste").className = nom === "liste" || nom === "fiche" ? "actif" : "";
+  document.getElementById("vers-comptes").className = comptes ? (nom === "comptes" ? "actif" : "") : "cache";
   document.getElementById("vers-envoi").className = nom === "envoi" ? "actif" : "";
+  if (nom === "comptes") dessinerComptes();
   if (nom === "liste") afficherResultats();
   if (nom === "envoi") rafraichirControles();
   window.scrollTo(0, 0);
@@ -541,7 +609,9 @@ let nombreMontre = MAX_RESULTATS;
 
 async function chargerListe() {
   // Ce qui a le plus d'argent à vérifier vient en premier.
-  carnets = (await listerObjets("fiches")).sort((a, b) => b.total - a.total || a.nom.localeCompare(b.nom));
+  const fiches = await listerObjets("fiches");
+  carnets = fiches.filter((f) => !f.comptes).sort((a, b) => b.total - a.total || a.nom.localeCompare(b.nom));
+  await chargerComptes(fiches.find((f) => f.comptes));
   const etat = await lireObjet("reglages", "liste-fiches");
   const etatEl = document.getElementById("liste-etat");
   if (!etat || carnets.length === 0) {
@@ -580,9 +650,10 @@ async function mettreAJourListe() {
     }
     if (recus.length === 0) { dire("Le bureau n'a encore envoyé aucune fiche. La liste d'avant est gardée.", true); return; }
     await remplacerMagasin("fiches", recus);
-    await stockerObjet("reglages", { cle: "liste-fiches", date: new Date().toISOString(), nombre: recus.length });
+    const nombre = recus.filter((f) => !f.comptes).length;
+    await stockerObjet("reglages", { cle: "liste-fiches", date: new Date().toISOString(), nombre });
     await chargerListe();
-    dire(`${recus.length} fiches dans le téléphone. Tu peux partir sans réseau.`);
+    dire(`${nombre} fiches dans le téléphone. Tu peux partir sans réseau.${comptes ? ` Les comptes d'${comptes.agent} sont dans l'onglet « Comptes ».` : ""}`);
   } catch (erreur) {
     dire("Pas de connexion Internet : la liste d'avant est gardée.", true);
   }
@@ -1245,6 +1316,450 @@ async function envoyerLesControles() {
     dire(restent ? `${envoyes} envoyé(s), ${restent} pas encore parti(s) : ils restent dans le téléphone, réessaie.` : `${envoyes} contrôle(s) envoyé(s) au bureau.`, restent > 0);
   }
   await rafraichirControles();
+}
+
+// --- 4. Les comptes d'un agent ---------------------------------------------------
+// Ce qu'il devait et ce qu'il a remis, jour par jour (préparé par le bureau, envoyé avec les fiches). La directrice
+// note les sommes remises pour autre chose que les cotisations du jour. Chaque geste est gardé dans le téléphone ;
+// un seul envoi porte tout, et un nouvel envoi remplace le précédent au bureau.
+
+const MOTIFS_SOMME = [
+  ["penalite", "Pénalité"], ["interet", "Intérêt"], ["carnet", "Carnet vendu"], ["credit", "Fin de crédit"],
+  ["mise", "Cotisation pas saisie"], ["autre_jour", "Cotisation d'un autre jour"], ["autre", "Autre"],
+];
+const NOMS_JOURS = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
+const NOMS_MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const SOMME_MAXIMUM = 5000000;      // au-delà, c'est une faute de frappe
+
+let comptes = null;            // ce que le bureau a préparé
+let saisieComptes = null;      // { cle, jours: { "2026-11-09": { remis, remarque, propose, sommes: [] } }, modifie, envoi, id_envoi }
+let moisComptes = null;
+let tousLesJours = false;
+let jourOuvert = null;         // "2026-11-09"
+let motifChoisi = null;
+let derniereSommeNotee = 0;
+
+async function chargerComptes(fiche) {
+  comptes = fiche && fiche.comptes.pour.includes(sessionCourante.code) ? fiche.comptes : null;
+  saisieComptes = null;
+  if (comptes) {
+    const cle = `comptes:${comptes.agent}`;
+    saisieComptes = (await lireObjet("reglages", cle)) || { cle, jours: {}, modifie: null, envoi: null, id_envoi: null };
+    if (!moisComptes) moisComptes = comptes.mois || comptes.jours[0].j.slice(0, 7);
+  }
+  // Quelqu'un d'autre est entré sur ce téléphone : les comptes de la directrice ne restent pas à l'écran.
+  if (!comptes && document.getElementById("vue-comptes").className !== "cache") montrerVue("liste");
+  const bouton = document.getElementById("vers-comptes");
+  if (!comptes) bouton.className = "cache"; else if (bouton.className === "cache") bouton.className = "";
+}
+
+function comptesPasEnvoyes() { return Boolean(saisieComptes && saisieComptes.modifie); }
+
+// Tout changement part au prochain envoi, sous un nouveau numéro d'envoi.
+function garderComptes() {
+  saisieComptes.modifie = new Date().toISOString();
+  saisieComptes.id_envoi = null;
+  return stockerObjet("reglages", saisieComptes).catch(() => alert("Pas gardé : le téléphone n'a peut-être plus de place. Libère de la place, puis recommence."));
+}
+
+function noteDuJour(j) { return saisieComptes.jours[j] || { remis: null, remarque: "", propose: null, sommes: [] }; }
+
+function modifierJour(j) {
+  if (!saisieComptes.jours[j]) saisieComptes.jours[j] = noteDuJour(j);
+  return saisieComptes.jours[j];
+}
+
+function jourCourt(j) { return `${j.slice(8, 10)}/${j.slice(5, 7)}`; }
+function jourLong(j) { return `${NOMS_JOURS[new Date(`${j}T12:00:00`).getDay()]} ${jourCourt(j)}`; }
+function additionner(nombres) { return nombres.reduce((total, n) => total + n, 0); }
+function libelleMotif(cle) { return (MOTIFS_SOMME.find(([c]) => c === cle) || ["", "Autre"])[1]; }
+
+function libelleSomme(s) {
+  const debut = s.motif === "autre_jour" ? `Cotisations du ${jourCourt(s.de_jour)}` : libelleMotif(s.motif);
+  return s.client ? `${debut}, ${s.client}` : debut;
+}
+
+function joursComptes() {
+  const prevus = new Set(comptes.jours.map((x) => x.j));
+  const ajoutes = Object.entries(saisieComptes.jours).filter(([j, n]) => !prevus.has(j) && (n.remis !== null || n.remarque || n.sommes.length)).map(([j]) => jourAjoute(j));
+  return [...comptes.jours, ...ajoutes].sort((a, b) => (a.j < b.j ? -1 : 1));
+}
+
+function jourAjoute(j) { return { j, du: 0, remis: null, connus: [], infos: [], ajoute: true }; }
+function trouverJour(j) { return joursComptes().find((x) => x.j === j) || jourAjoute(j); }
+
+function calculDuJour(x) {
+  const note = noteDuJour(x.j);
+  const notees = additionner(note.sommes.map((s) => s.somme));
+  // L'argent de ce jour, arrivé avec la remise d'un autre jour.
+  const venues = Object.entries(saisieComptes.jours).flatMap(([j, n]) => n.sommes.filter((s) => s.motif === "autre_jour" && s.de_jour === x.j).map((s) => ({ j, somme: s.somme })));
+  let remis = note.remis !== null ? note.remis : x.remis;
+  if (remis === null && x.ajoute && note.sommes.length) remis = notees;
+  const reste = remis === null ? null : remis + additionner(venues.map((v) => v.somme)) - x.du - notees;
+  return { note, remis, notees, venues, reste };
+}
+
+function texteDuReste(reste) {
+  if (reste === null) return "Somme remise ?";
+  return reste === 0 ? "Juste" : `${francs(Math.abs(reste))} ${reste > 0 ? "en plus" : "en moins"}`;
+}
+function couleurDuReste(reste) { return reste > 0 ? "plus" : reste < 0 ? "moins" : "discret"; }
+
+function ligneReste(libelle, reste) {
+  const ligne = ligneFiche(libelle, texteDuReste(reste));
+  ligne.lastChild.className = couleurDuReste(reste);
+  return ligne;
+}
+
+function dessinerComptes() {
+  if (!comptes) return;
+  document.getElementById("comptes-ensemble").className = jourOuvert ? "cache" : "";
+  document.getElementById("comptes-un-jour").className = jourOuvert ? "" : "cache";
+  if (jourOuvert) dessinerJour(); else dessinerEnsemble();
+}
+
+function dessinerEnsemble() {
+  document.getElementById("comptes-titre").textContent = `Comptes d'${comptes.agent}`;
+  const jours = joursComptes().map((x) => ({ x, calcul: calculDuJour(x) }));
+  const comptees = jours.filter(({ calcul }) => calcul.remis !== null);
+  const autres = additionner(jours.flatMap(({ calcul }) => calcul.note.sommes.filter((s) => s.motif !== "autre_jour").map((s) => s.somme)));
+  const totaux = document.getElementById("comptes-totaux");
+  totaux.innerHTML = "";
+  totaux.append(
+    ligneFiche("Elle devait", francs(additionner(comptees.map(({ x }) => x.du)))),
+    ligneFiche("Elle a remis", francs(additionner(comptees.map(({ calcul }) => calcul.remis)))),
+    ligneFiche("Autres sommes notées", francs(autres)),
+    ligneReste("Pas encore expliqué", additionner(comptees.map(({ calcul }) => calcul.reste))),
+  );
+  const envoi = saisieComptes.envoi;
+  const quand = envoi ? `Dernier envoi : ${dateLisible(dateLocale(new Date(envoi.date)))} à ${new Date(envoi.date).getHours()} h ${deuxChiffres(new Date(envoi.date).getMinutes())}.` : "Rien n'est encore envoyé.";
+  totaux.appendChild(element("p", "discret", envoi && comptesPasEnvoyes() ? `${quand} Tu as changé quelque chose depuis : renvoie à la fin.` : quand));
+
+  const choisirFiltre = (id, choix, valeur, choisir) => {
+    const conteneur = document.getElementById(id);
+    conteneur.innerHTML = "";
+    for (const [cle, titre] of choix) {
+      const bouton = element("button", cle === valeur ? "actif" : "", titre);
+      bouton.type = "button";
+      bouton.setAttribute("aria-pressed", cle === valeur);
+      bouton.onclick = () => { choisir(cle); dessinerEnsemble(); };
+      conteneur.appendChild(bouton);
+    }
+  };
+  const aExpliquer = ({ calcul }) => calcul.reste !== 0;
+  const mois = [...new Set(jours.map(({ x }) => x.j.slice(0, 7)))];
+  choisirFiltre("comptes-mois", mois.map((m) => [m, `${NOMS_MOIS[Number(m.slice(5)) - 1]} (${jours.filter((l) => l.x.j.startsWith(m) && aExpliquer(l)).length})`]), moisComptes, (m) => { moisComptes = m; });
+  choisirFiltre("comptes-choix", [[false, "À expliquer"], [true, "Tous les jours"]], tousLesJours, (tous) => { tousLesJours = tous; });
+
+  const conteneur = document.getElementById("comptes-jours");
+  conteneur.innerHTML = "";
+  for (const { x, calcul } of jours.filter((l) => l.x.j.startsWith(moisComptes) && (tousLesJours || aExpliquer(l)))) {
+    const ligne = element("div", "ligne-carnet");
+    const gauche = element("div");
+    gauche.appendChild(element("div", "nom", jourLong(x.j)));
+    const details = [calcul.note.sommes.length && `${calcul.note.sommes.length} somme(s) notée(s)`, calcul.note.remarque && "remarque", x.proposition && !calcul.note.propose && calcul.reste !== 0 && "j'ai une idée"];
+    gauche.appendChild(element("div", "detail", details.filter(Boolean).join(", ")));
+    ligne.append(gauche, element("span", couleurDuReste(calcul.reste), texteDuReste(calcul.reste)));
+    ligne.setAttribute("role", "button");
+    ligne.tabIndex = 0;
+    ligne.onclick = () => ouvrirJourComptes(x.j);
+    ligne.onkeydown = (e) => { if (e.key === "Enter") ouvrirJourComptes(x.j); };
+    conteneur.appendChild(ligne);
+  }
+  if (!conteneur.children.length) conteneur.appendChild(element("p", "succes", "Plus rien à expliquer ce mois-ci."));
+
+  document.getElementById("attendus-titre").textContent = `Pénalités pas encore payées selon Core (${comptes.attendus.length})`;
+  const liste = document.getElementById("attendus-liste");
+  liste.innerHTML = "";
+  for (const a of comptes.attendus) liste.appendChild(ligneFiche(`${a.n} ${a.nom}${a.carnet ? " (selon le carnet)" : ""}`, francs(a.m)));
+}
+
+// --- Un jour ---
+
+function sommePeutEtreLaissee() {
+  return !document.getElementById("somme-montant").value.trim()
+    || confirm("Tu as tapé une somme sans toucher « Noter cette somme ». Continuer sans la garder ?");
+}
+
+function viderSomme() {
+  motifChoisi = null;
+  for (const id of ["somme-montant", "somme-client"]) document.getElementById(id).value = "";
+  document.getElementById("somme-clients").innerHTML = "";
+}
+
+function direSomme(texte, erreur) {
+  const messageEl = document.getElementById("somme-message");
+  messageEl.className = erreur ? "erreur" : "succes";
+  messageEl.textContent = texte;
+}
+
+function ouvrirJourComptes(j) {
+  jourOuvert = j;
+  viderSomme();
+  direSomme("");
+  document.getElementById("jour-remarque").value = noteDuJour(j).remarque;
+  dessinerComptes();
+  window.scrollTo(0, 0);
+}
+
+function fermerJourComptes() {
+  if (!sommePeutEtreLaissee()) return false;
+  viderSomme();
+  if (joursComptes().some((x) => x.j.startsWith(jourOuvert.slice(0, 7)))) moisComptes = jourOuvert.slice(0, 7);
+  jourOuvert = null;
+  dessinerComptes();
+  window.scrollTo(0, 0);
+  return true;
+}
+
+function changerDeJour(sens) {
+  const liste = joursComptes().filter((x) => x.j !== jourOuvert && (sens > 0 ? x.j > jourOuvert : x.j < jourOuvert) && (tousLesJours || calculDuJour(x).reste !== 0));
+  const suivant = sens > 0 ? liste[0] : liste[liste.length - 1];
+  if (!suivant) {
+    if (fermerJourComptes()) direComptes(sens > 0 ? "C'était le dernier jour." : "C'était le premier jour.");
+    return;
+  }
+  if (sommePeutEtreLaissee()) ouvrirJourComptes(suivant.j);
+}
+
+function ajouterJourComptes() {
+  const j = document.getElementById("comptes-date").value;
+  if (!j || j > dateDuJour()) { direComptes("Choisis d'abord un jour déjà passé.", true); return; }
+  document.getElementById("comptes-date").value = "";
+  ouvrirJourComptes(j);
+}
+
+function dessinerJour() {
+  const x = trouverJour(jourOuvert);
+  const calcul = calculDuJour(x);
+  document.getElementById("jour-titre").textContent = jourLong(x.j);
+  const details = document.getElementById("jour-details");
+  details.innerHTML = "";
+  const connus = additionner(x.connus.map((k) => k.m));
+  if (x.connus.length) {
+    details.appendChild(ligneFiche("Cotisations", francs(x.du - connus)));
+    for (const k of x.connus) details.appendChild(ligneFiche(`Déjà connu : ${k.t}`, francs(k.m)));
+  }
+  details.appendChild(ligneFiche("Elle devait", francs(x.du)));
+  details.appendChild(ligneDuRemis(x, calcul));
+  for (const v of calcul.venues) details.appendChild(ligneFiche(`Remis le ${jourCourt(v.j)}, pour ce jour`, francs(v.somme)));
+  calcul.note.sommes.forEach((s) => details.appendChild(ligneSomme(x, s)));
+  const reste = ligneReste(calcul.note.sommes.length || calcul.venues.length ? "Reste à expliquer" : "Différence", calcul.reste);
+  reste.style.fontSize = "16px";
+  details.appendChild(reste);
+  for (const info of x.infos) details.appendChild(element("p", "resultat neutre", info));
+
+  const propose = document.getElementById("jour-propose");
+  propose.innerHTML = "";
+  if (x.proposition && !calcul.note.propose && calcul.reste !== 0) propose.appendChild(blocProposition(x));
+
+  const motifs = document.getElementById("somme-motifs");
+  motifs.innerHTML = "";
+  for (const [cle, titre] of MOTIFS_SOMME) {
+    const bouton = element("button", cle === motifChoisi ? "actif" : "", titre);
+    bouton.type = "button";
+    bouton.setAttribute("aria-pressed", cle === motifChoisi);
+    bouton.onclick = () => { motifChoisi = cle === motifChoisi ? null : cle; dessinerJour(); };
+    motifs.appendChild(bouton);
+  }
+  dessinerChoixDuJour();
+  document.getElementById("somme-libelle-client").textContent = motifChoisi === "autre" ? "Pour quoi ?" : "Nom du client ou numéro du carnet, si tu le connais";
+}
+
+function dessinerChoixDuJour() {
+  const choix = document.getElementById("somme-de-jour");
+  const avant = choix.value;
+  document.getElementById("somme-bloc-jour").className = motifChoisi === "autre_jour" ? "" : "cache";
+  choix.innerHTML = "";
+  const jours = joursComptes().filter((x) => x.j !== jourOuvert).map((x) => ({ x, reste: calculDuJour(x).reste }));
+  for (const { x, reste } of jours) choix.appendChild(new Option(reste < 0 ? `${jourLong(x.j)} : ${texteDuReste(reste)}` : jourLong(x.j), x.j));
+  // D'abord le jour d'avant le plus proche où il manque de l'argent.
+  const manque = jours.filter(({ x, reste }) => reste < 0 && x.j < jourOuvert).pop() || jours.find(({ reste }) => reste < 0);
+  choix.value = jours.some(({ x }) => x.j === avant) && avant ? avant : (manque || jours[0]).x.j;
+}
+
+function ligneDuRemis(x, calcul) {
+  const ligne = element("div", "fiche-ligne");
+  const gauche = element("span", null, "Elle a remis");
+  if (calcul.note.remis !== null && x.remis !== null) gauche.appendChild(element("span", "discret", ` (ton cahier : ${francs(x.remis)})`));
+  const droite = element("span", null, calcul.remis === null ? "?" : francs(calcul.remis));
+  const corriger = element("button", "secondaire petit", calcul.remis === null ? "Taper" : "Corriger");
+  corriger.type = "button";
+  corriger.onclick = () => {
+    droite.innerHTML = "";
+    const saisie = Object.assign(document.createElement("input"), { type: "number", inputMode: "numeric", min: 0, value: calcul.remis === null ? "" : calcul.remis });
+    saisie.setAttribute("aria-label", "Somme remise ce jour");
+    const garder = element("button", "petit", "Garder");
+    garder.type = "button";
+    garder.style.margin = "8px 0 0";
+    garder.onclick = async () => {
+      const somme = Number(saisie.value);
+      if (saisie.value.trim() === "" || !Number.isInteger(somme) || somme < 0 || somme > SOMME_MAXIMUM) { saisie.focus(); return; }
+      modifierJour(x.j).remis = somme === x.remis ? null : somme;
+      await garderComptes();
+      dessinerJour();
+    };
+    droite.append(saisie, garder);
+    saisie.focus();
+  };
+  droite.appendChild(corriger);
+  ligne.append(gauche, droite);
+  return ligne;
+}
+
+function ligneSomme(x, s) {
+  const ligne = ligneFiche(libelleSomme(s), `- ${francs(s.somme)}`);
+  const supprimer = element("button", "rouge petit", "Suppr.");
+  supprimer.type = "button";
+  supprimer.onclick = async () => {
+    if (!confirm(`Supprimer cette somme : ${libelleSomme(s)}, ${francs(s.somme)} ?`)) return;
+    const note = modifierJour(x.j);
+    note.sommes = note.sommes.filter((autre) => autre.id !== s.id);
+    if (s.propose_pour) modifierJour(s.propose_pour).propose = null;      // la proposition revient
+    await garderComptes();
+    dessinerJour();
+  };
+  ligne.lastChild.appendChild(supprimer);
+  return ligne;
+}
+
+// Ce qui tombe juste au franc près : elle répond oui ou non, rien n'est noté sans elle.
+function blocProposition(x) {
+  const bloc = element("div", "propose", x.proposition.texte);
+  const boutons = element("div", "deux-boutons");
+  const oui = element("button", null, "Oui, c'est ça");
+  const non = element("button", "secondaire", "Non");
+  oui.type = non.type = "button";
+  const repondre = async (reponse) => {
+    modifierJour(x.j).propose = reponse;
+    if (reponse === "oui") {
+      if (x.proposition.remis) modifierJour(x.j).remis = x.proposition.remis;
+      for (const note of Object.values(saisieComptes.jours)) note.sommes = note.sommes.filter((s) => s.propose_pour !== x.j);      // jamais deux fois
+      for (const s of x.proposition.sommes || []) {
+        modifierJour(s.jour || x.j).sommes.push({ id: crypto.randomUUID(), motif: s.motif, somme: s.somme, client: s.client || "", de_jour: s.de_jour || null, propose_pour: x.j });
+      }
+    }
+    await garderComptes();
+    dessinerJour();
+  };
+  oui.onclick = () => repondre("oui");
+  non.onclick = () => repondre("non");
+  boutons.append(oui, non);
+  bloc.appendChild(boutons);
+  return bloc;
+}
+
+// Le numéro n'est jamais obligatoire : certains carnets ne sont pas dans Core. Taper aide seulement à retrouver.
+function proposerClients() {
+  const conteneur = document.getElementById("somme-clients");
+  conteneur.innerHTML = "";
+  const texte = sansAccents(document.getElementById("somme-client").value.trim());
+  if (texte.length < 2) return;
+  const correspond = (reference, nom) => String(reference).startsWith(texte) || sansAccents(nom).includes(texte);
+  const ajouter = (titre, choisir) => {
+    const bouton = element("button", "secondaire", titre);
+    bouton.type = "button";
+    bouton.style.marginTop = "6px";
+    bouton.onclick = () => { choisir(); conteneur.innerHTML = ""; };
+    conteneur.appendChild(bouton);
+  };
+  const champClient = document.getElementById("somme-client");
+  const attendus = comptes.attendus.filter((a) => correspond(a.n, a.nom)).slice(0, 2);
+  for (const a of attendus) ajouter(`${a.n} ${a.nom} : pénalité de ${francs(a.m)}`, () => {
+    champClient.value = `${a.n} ${a.nom}`;
+    document.getElementById("somme-montant").value = a.m;
+    motifChoisi = a.q;
+    dessinerJour();
+  });
+  for (const c of carnets.filter((c) => correspond(c.reference, c.nom)).slice(0, 3)) {
+    ajouter(`${c.reference} ${c.nom}`, () => { champClient.value = `${c.reference} ${c.nom}`; });
+  }
+}
+
+async function noterSomme() {
+  if (Date.now() - derniereSommeNotee < 700) return;      // bouton touché deux fois
+  const somme = Number(document.getElementById("somme-montant").value);
+  const client = document.getElementById("somme-client").value.trim();
+  if (!motifChoisi) { direSomme("Choisis d'abord pour quoi c'était.", true); return; }
+  if (!Number.isInteger(somme) || somme < 1 || somme > SOMME_MAXIMUM) { direSomme("Tape la somme, par exemple 1500.", true); return; }
+  if (motifChoisi === "autre" && !client) { direSomme("Écris pour quoi c'était.", true); return; }
+  derniereSommeNotee = Date.now();
+  const notee = { id: crypto.randomUUID(), motif: motifChoisi, somme, client, de_jour: motifChoisi === "autre_jour" ? document.getElementById("somme-de-jour").value : null };
+  modifierJour(jourOuvert).sommes.push(notee);
+  await garderComptes();
+  viderSomme();
+  dessinerJour();
+  const { reste } = calculDuJour(trouverJour(jourOuvert));
+  direSomme(`Noté : ${libelleSomme(notee)}, ${francs(somme)}. ${reste === 0 ? "Ce jour est juste." : reste === null ? "" : `Il reste ${texteDuReste(reste)}.`}`);
+}
+
+let remarqueEnAttente = null;
+function garderRemarqueDuJour() {
+  modifierJour(jourOuvert).remarque = document.getElementById("jour-remarque").value.trim();
+  clearTimeout(remarqueEnAttente);
+  remarqueEnAttente = setTimeout(garderComptes, 300);
+}
+
+// --- L'envoi ---
+
+function direComptes(texte, erreur) {
+  const messageEl = document.getElementById("comptes-message");
+  messageEl.className = erreur ? "erreur" : "succes";
+  messageEl.textContent = texte;
+}
+
+// Une phrase par note, lisible telle quelle dans Core, et les chiffres à part pour le bureau.
+function contenuDesComptes() {
+  const lignes = [];
+  for (const x of joursComptes()) {
+    const note = noteDuJour(x.j);
+    const ajouter = (cle, texte, donnees) => lignes.push({ cle: `${x.j}:${cle}`, texte: `${jourCourt(x.j)} : ${texte}`, reponse: "oui", jour: x.j, ...donnees });
+    if (note.remis !== null) ajouter("remis", `elle a remis ${francs(note.remis)}${x.remis === null ? "" : ` (et pas ${francs(x.remis)})`}`, { quoi: "remis", somme: note.remis });
+    for (const s of note.sommes) ajouter(s.id, `${libelleSomme(s)}, ${francs(s.somme)}`, { quoi: s.motif, somme: s.somme, client: s.client, de_jour: s.de_jour });
+    if (note.propose === "non") ajouter("propose", "la proposition n'est pas juste", { quoi: "propose_non" });
+    if (note.remarque) ajouter("remarque", note.remarque, { quoi: "remarque" });
+  }
+  return lignes;
+}
+
+async function envoyerComptes() {
+  if (envoiEnCours || !comptes) return;
+  const lignes = contenuDesComptes();
+  if (!lignes.length) { direComptes("Note d'abord au moins une chose.", true); return; }
+  const restants = joursComptes().filter((x) => calculDuJour(x).reste !== 0).length;
+  if (restants && !confirm(`Il reste ${restants} jour(s) à expliquer. Envoyer quand même ? Tu pourras compléter et renvoyer.`)) return;
+  envoiEnCours = true;
+  try {
+    direComptes("Envoi en cours...");
+    let jeton;
+    try { jeton = await obtenirJeton(); } catch (erreur) { jeton = undefined; }
+    if (jeton === null) { direComptes("Ta connexion a expiré : déconnecte-toi puis reconnecte-toi avec Internet. Tes notes restent dans le téléphone.", true); return; }
+    const version = saisieComptes.modifie;
+    if (!saisieComptes.id_envoi) {
+      saisieComptes.id_envoi = crypto.randomUUID();      // gardé : un envoi coupé avant la réponse n'arrive pas deux fois
+      await stockerObjet("reglages", saisieComptes);
+    }
+    const sommes = lignes.filter((l) => l.somme && l.quoi !== "remis" && l.quoi !== "autre_jour");
+    const total = additionner(sommes.map((l) => l.somme));
+    const id = saisieComptes.id_envoi;
+    let parti = false;
+    if (jeton) try {
+      parti = await envoyerUnControle({ id_local: id, corps: {
+        id_local: id, code_controleur: sessionCourante.code, nom_controleur: sessionCourante.nom, date_controle: dateDuJour(), heure_controle: heureActuelle(),
+        numero_carnet: null, reference: comptes.agent, code_agent: comptes.agent, nom_client: `Comptes d'${comptes.agent}`, type_carnet: null,
+        valeur_logiciel: null, valeur_vue: null, carnet_vu: true, pages: [], reponses: lignes, photos: [],
+        observation: `Comptes d'${comptes.agent} : ${sommes.length} somme(s) notée(s), ${francs(total)}. Jours pas encore expliqués : ${restants}.`,
+      } }, jeton);
+    } catch (erreur) { /* réseau coupé : tout reste dans le téléphone */ }
+    if (!parti) { direComptes("Pas parti : regarde ta connexion Internet, puis réessaie. Tout reste dans ton téléphone.", true); return; }
+    saisieComptes.envoi = { date: new Date().toISOString(), nombre: lignes.length };
+    if (saisieComptes.modifie === version) saisieComptes.modifie = saisieComptes.id_envoi = null;
+    await stockerObjet("reglages", saisieComptes);
+    direComptes(`Tout est arrivé au bureau : ${sommes.length} somme(s), ${francs(total)}.`);
+  } finally {
+    envoiEnCours = false;
+    if (!jourOuvert) dessinerEnsemble();
+  }
 }
 
 // --- Démarrage -----------------------------------------------------------------
